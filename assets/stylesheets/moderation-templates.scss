@@ -1,69 +1,24 @@
-.dmt-editor fieldset,
+// The panel's essential layout is local to the mounted elements so it also
+// works when opening a review dialog before the admin styles are available.
 .dmt-panel {
-  border: 1px solid var(--primary-low);
-  border-radius: 0.5rem;
-  padding: 1rem;
-  margin-bottom: 1rem;
-  min-width: 0;
-  background: var(--secondary);
-  overflow-wrap: anywhere;
-}
-.dmt-editor {
-  max-width: 56rem;
-  legend {
-    font-weight: bold;
-    padding: 0 0.4rem;
+  .dmt-choice:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid var(--tertiary);
+    outline-offset: 2px;
   }
-  fieldset > label {
-    display: block;
-    margin-top: 0.7rem;
+
+  summary:hover {
+    color: var(--tertiary-hover, var(--tertiary));
   }
-  fieldset > label > :is(input, textarea) {
-    width: 100%;
-    display: block;
+
+  .dmt-actions > button {
+    white-space: normal;
+    min-height: 2.2em;
   }
-  .dmt-actions {
-    display: flex;
-    gap: 0.6rem;
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  .dmt-actions label {
-    margin: 0;
-    text-transform: capitalize;
-  }
-  input[type="number"] {
-    width: 7rem;
-  }
-  .dmt-save {
-    position: sticky;
-    bottom: 0;
-    background: var(--secondary);
-    padding: 0.75rem;
-    border-top: 1px solid var(--primary-low);
-  }
-}
-.dmt-panel {
-  width: 100%;
-  box-sizing: border-box;
-  select {
-    width: 100%;
-    max-width: 100%;
-  }
-  div {
-    white-space: pre-wrap;
-    max-height: 12rem;
-    overflow: auto;
-    margin-bottom: 0.5rem;
-  }
-  button {
-    margin-right: 0.5rem;
-  }
-  button[hidden] {
-    display: none;
-  }
-  p {
-    margin: 0.5rem 0 0;
-    font-size: var(--font-down-1);
+
+  @media (forced-colors: active) {
+    .dmt-staff {
+      outline: 1px solid CanvasText;
+    }
   }
 }

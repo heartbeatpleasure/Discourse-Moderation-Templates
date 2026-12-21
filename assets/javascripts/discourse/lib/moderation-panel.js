@@ -7,6 +7,12 @@ export function snapshot(modal, field) {
     reasonKey: modal.reasonKey,
     message: modal.message,
     until: modal.penalizeUntil,
+    targetId: modal.args?.model?.user?.id,
+    reviewId: modal.args?.model?.reviewableId,
+    postId: modal.args?.model?.postId,
+    postAction: modal.postAction,
+    removeProfile: modal.removeProfileContent,
+    additionalUsers: JSON.stringify(modal.otherUserIds ?? []),
   };
 }
 
@@ -271,6 +277,9 @@ export function mountPanel(
       return;
     }
     const row = rows[Number(select.value)];
+    if (!row || row.active !== true || row[kind] !== true) {
+      return;
+    }
     if (field.available === false) {
       status.textContent =
         "Select Custom in the reason list, then apply the template.";
@@ -292,6 +301,39 @@ export function mountPanel(
       ))
     ) {
       return;
+    }
+    // A draft may have been open while an administrator changed the policy.
+    // Recheck the revision only. Never send the draft or target to this endpoint.
+    pending = true;
+    state.verifying = true;
+    const selection = select.value;
+    try {
+      const currentRevision = await state.checkRevision();
+      if (!live() || !panel.isConnected || modal.penalizing) {
+        return;
+      }
+      if (!currentRevision) {
+        status.textContent =
+          "Templates changed. Reopen this dialog to load the latest version.";
+        return;
+      }
+      const current = snapshot(modal, field);
+      if (
+        field.available === false ||
+        select.value !== selection ||
+        Object.keys(before).some((key) => before[key] !== current[key])
+      ) {
+        status.textContent =
+          "The form changed. Review the fields and try again.";
+        return;
+      }
+    } catch {
+      status.textContent =
+        "Could not verify the current template. No fields were changed.";
+      return;
+    } finally {
+      pending = false;
+      state.verifying = false;
     }
     const original = state.original || before;
     try {

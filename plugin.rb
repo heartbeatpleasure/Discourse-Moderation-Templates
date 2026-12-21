@@ -2,7 +2,7 @@
 
 # name: Discourse-Moderation-Templates
 # about: Staff templates for the native suspension and silence dialogs
-# version: 0.1.4
+# version: 0.1.5
 # authors: Chris
 
 enabled_site_setting :moderation_templates_enabled
@@ -14,6 +14,7 @@ module ::ModerationTemplates
 end
 
 after_initialize do
+  Rails.application.config.filter_parameters << :moderation_templates_catalog
   require_relative "lib/catalog"
   require_relative "lib/templates_controller"
 

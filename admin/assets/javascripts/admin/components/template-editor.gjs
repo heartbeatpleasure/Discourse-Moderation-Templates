@@ -153,8 +153,14 @@ export default class TemplateEditor extends Component {
     this.status = "Saving…";
     try {
       const data = await ajax("/moderation-templates/catalog.json", {
-        type: "PUT", data: { catalog: JSON.stringify({ revision: this.revision, items }) }
+        type: "PUT", data: { moderation_templates_catalog: JSON.stringify({ revision: this.revision, items }) }
       });
+      if (data?.revision !== this.revision + 1 || !Array.isArray(data.items) ||
+          data.items.length !== items.length) {
+        this.status = "Save unconfirmed";
+        this.error = "Reload the editor to verify the saved version.";
+        return;
+      }
       this.revision = data.revision;
       this.items = data.items.map((row, i) => ({ id: this.items[i].id, data: row }));
       this.dirty = false;

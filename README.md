@@ -1,6 +1,6 @@
 # Discourse-Moderation-Templates
 
-Version 0.1.2 · Chris
+Version 0.1.5 · Chris
 
 Staff can preview a template in Discourse’s Suspend and Silence dialogs, apply it to the native Custom reason, and restore the original draft. Only the native submit action applies a sanction. The plugin does not look up users, detect duplicates, send mail, or resolve review items.
 
@@ -44,3 +44,29 @@ Use test accounts and a mail sink. Do not use production members.
 5. Edit and delete the template. Disable and reload. Verify previous reasons, active sanctions, manual reversal, expiry and standard controls. Remove the plugin on staging and rebuild. Verify again, then reinstall and check retention.
 
 Do not deploy if a supported dialog fails, the preview differs from the submitted values, or a classification or review action changes unexpectedly.
+
+## Security review · 0.1.5
+
+Reviewed the complete 0.1.4 plugin and the 0.1.5 changes against the [OWASP Top 10 (2025)](https://top10.owasp.org/2025/). This is a defensive source review with isolated checks. Production configuration, installed Discourse build, remote repository, container, authentication provider, proxy and other plugins are outside this review.
+
+| Category | Controls and remaining verification |
+| --- | --- |
+| A01 Access control | Logged-in staff may read active templates. Only admins may save or read drafts. Both actions check the enable flag. A modal requests only its action. Verify roles on staging. |
+| A02 Misconfiguration | Disabled by default. Private, no-store responses. The catalog body uses a dedicated Rails filter key. Check cache headers and proxy, app and error logs on staging. |
+| A03 Supply chain | No new third-party dependencies or runtime downloads. The plugin inherits Discourse and browser dependencies. Review upstream changes and deploy a reviewed revision. |
+| A04 Cryptography | No custom cryptography, credentials or keys. PluginStore and backups contain plaintext templates. Keep case details out. Verify HTTPS, storage and backup protection separately. |
+| A05 Injection | Fixed storage keys, bounded JSON, typed allowlist, plain text preview and escaped admin fields. Discourse handles final rendering. Review links, markup and mail delivery on staging. |
+| A06 Design | Applying a template fills a draft. The plugin never submits a penalty. Check target and additional account selection after confirmation. The editable flag is a UI guard, not a server permission. |
+| A07 Authentication | Native login, request forgery protection and staff checks remain in place. Test real session expiration, CSRF, staff MFA and API-key policy on the host. |
+| A08 Integrity | Revision and lock on save. A database transaction includes the catalog and audit event. The modal checks freshness at Apply. Already applied drafts are not recalled or rechecked by the native submit endpoint. |
+| A09 Logging and monitoring | Staff action moderation_templates_updated records actor, revision and counts only. No template content is included in that event. Monitor changes and rejected requests through existing infrastructure. No new alert delivery service. |
+| A10 Exceptional conditions | Invalid data, stale edits, failed persistence and unavailable revision checks stop the affected operation. Test transaction rollback on the deployed database. |
+
+### Upgrade and acceptance
+
+- Apply the changed files over **0.1.4**, rebuild and refresh all staff tabs. The update request now expects the filtered body key moderation_templates_catalog. Old editor tabs must reload. No migration or catalog reset is required.
+- The per-account limits are 120 catalog reads and 20 writes per minute, including staff. Applying a template adds a revision read. These limits rely on the native Discourse limiter and do not replace request size limits at the reverse proxy.
+- Use the RSpec command above in a Discourse test checkout with an isolated test database. Standalone Ruby and Node tests do not exercise the Rails stack.
+- On staging, save a test template with a unique, non-sensitive staff note. Check the custom staff event, normal request logs, member-visible reason and mail sink. The marker belongs only in authorized template data and preview. Verify a template save adds no suspension or silence to your reporting queries.
+- Open a template in one session, change it in another, then apply from the first session. The form must remain unchanged. Reload the dialog to use the current policy. Repeat with a canceled confirmation and an unavailable catalog. Verify that native Custom still works.
+- Existing moderators retain the power to use the native form. Staff can read active instructions and copy text manually. Do not rely on browser controls for mandatory approval or prevention of deliberate staff misconduct.

@@ -8,6 +8,7 @@ import { mountPanel, mismatched } from "../lib/moderation-panel";
 
 class PanelState {
   @tracked fixed = null;
+  @tracked verifying = false;
 }
 
 const states = new WeakMap();
@@ -58,6 +59,8 @@ function watch(owner, settings, user) {
   }
   const model = owner.args.model;
   const kind = model.penaltyType;
+  const subject = model.user;
+  const subjectId = subject.id;
   let anchor, panel, request;
   function refresh() {
     if (
@@ -90,10 +93,15 @@ function watch(owner, settings, user) {
       target.isConnected &&
       settings.moderation_templates_enabled &&
       owner.args.model === model &&
+      model.user === subject &&
+      model.user.id === subjectId &&
+      model.penaltyType === kind &&
+      root.contains(target) &&
+      document.querySelectorAll("." + kind + "-user-modal").length === 1 &&
       owner.canPenalize;
-    request ??= ajax("/moderation-templates/catalog.json");
+    request ??= ajax("/moderation-templates/catalog.json?penalty_type=" + kind);
     request
-      .then(({ items }) => {
+      .then(({ items, revision }) => {
         if (!live()) {
           return;
         }
@@ -106,6 +114,15 @@ function watch(owner, settings, user) {
         ) {
           field.customReason = owner.reason;
         }
+        state.checkRevision = async () => {
+          const latest = await ajax(
+            "/moderation-templates/catalog.json?revision_only=1",
+            { timeout: 10000 },
+          );
+          return (
+            Number.isSafeInteger(revision) && latest?.revision === revision
+          );
+        };
         panel = mountPanel(
           target,
           owner,
@@ -178,7 +195,7 @@ function install(Modal, settings, user) {
       return (
         submit.get.call(this) ||
         (settings.moderation_templates_enabled &&
-          mismatched(this, states.get(this)))
+          (states.get(this)?.verifying || mismatched(this, states.get(this))))
       );
     },
   });

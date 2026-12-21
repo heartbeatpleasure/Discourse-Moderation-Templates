@@ -102,3 +102,19 @@ test("Years uses the requested interval", () => {
   apply(modal, field, { amount: 3, unit: "years" }, {}, now);
   assert.equal(modal.penalizeUntil, "three years later");
 });
+
+test("confirmation snapshots detect changes to the target, additional accounts and post action", () => {
+  const modal = {
+    args: { model: { user: { id: 5 }, postId: 7, reviewableId: 42 } },
+    otherUserIds: [9],
+    postAction: "none",
+    removeProfileContent: false,
+  };
+  const initial = snapshot(modal, {});
+  modal.otherUserIds.push(11);
+  assert.notEqual(snapshot(modal, {}).additionalUsers, initial.additionalUsers);
+  modal.args.model.user.id = 13;
+  assert.notEqual(snapshot(modal, {}).targetId, initial.targetId);
+  modal.postAction = "delete";
+  assert.notEqual(snapshot(modal, {}).postAction, initial.postAction);
+});

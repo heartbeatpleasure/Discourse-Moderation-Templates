@@ -8,6 +8,11 @@ module ::ModerationTemplates
     class Conflict < StandardError
     end
 
+    class StorageError < StandardError
+    end
+
+    # Permit normal multiline text, including tabs and international scripts.
+    UNSAFE_CONTROLS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/
     KEY = "catalog_v1"
     TEXT = { "name" => 80, "reason" => 300, "message" => 4000, "note" => 1000 }.freeze
     FLAGS = %w[active suspend silence editable].freeze
@@ -37,13 +42,13 @@ module ::ModerationTemplates
         raise Invalid, "#{label}: unexpected fields." unless row.is_a?(Hash) && row.keys.sort == FIELDS
         TEXT.each do |key, limit|
           value = row[key]
-          unless value.is_a?(String) && value.size <= limit && !value.include?("\0")
+          unless value.is_a?(String) && value.size <= limit && value.valid_encoding? && !value.match?(UNSAFE_CONTROLS)
             raise Invalid, "#{label}: check #{key} (maximum #{limit} characters)."
           end
         end
         %w[name reason].each do |key|
           value = row[key].strip
-          raise Invalid, "#{label}: enter a single-line #{key}." if value.empty? || value.match?(/[[:cntrl:]]/)
+          raise Invalid, "#{label}: enter a single-line #{key}." if value.match?(/\A[[:space:]\u200B\uFEFF]*\z/) || value.match?(/[[:cntrl:]\u2028\u2029]/)
           row[key] = value
         end
         name = row["name"].downcase
@@ -61,14 +66,20 @@ module ::ModerationTemplates
     end
 
     def self.save(data)
-      raise Invalid, "Invalid catalog." unless data.is_a?(Hash)
+      unless data.is_a?(Hash) && data.keys.sort == %w[items revision] &&
+          data["revision"].is_a?(Integer) && data["revision"] >= 0
+        raise Invalid, "Invalid catalog."
+      end
       rows = validate!(data["items"])
       DistributedMutex.synchronize("moderation-templates-#{RailsMultisite::ConnectionManagement.current_db}") do
-        current = read
-        raise Conflict unless data["revision"].eql?(current["revision"])
-        result = { "revision" => current["revision"] + 1, "items" => rows }
-        PluginStore.set(PLUGIN_NAME, KEY, result)
-        result
+        PluginStoreRow.transaction(requires_new: true) do
+          current = read
+          raise Conflict unless data["revision"].eql?(current["revision"])
+          result = { "revision" => current["revision"] + 1, "items" => rows }
+          raise StorageError unless PluginStore.set(PLUGIN_NAME, KEY, result)
+          yield result
+          result
+        end || raise(StorageError)
       end
     end
   end

@@ -61,3 +61,44 @@ for (const kind of ["silence", "suspend"]) {
     },
   );
 }
+
+test("Forever uses the native shortcut and stays fixed despite a zero amount", () => {
+  const modal = {
+    setReason(reason, key) {
+      this.reason = reason;
+      this.reasonKey = key;
+    },
+  };
+  const field = {
+    setCustomReason(text) {
+      modal.setReason(text, null);
+    },
+  };
+  const row = {
+    reason: "Duplicate",
+    message: "Notice",
+    unit: "forever",
+    amount: 0,
+  };
+  apply(modal, field, row, { until: "previous" }, null, () => "native-forever");
+  assert.equal(modal.penalizeUntil, "native-forever");
+  const state = { fixed: { ...row, until: modal.penalizeUntil } };
+  assert.equal(mismatched(modal, state), false);
+  modal.penalizeUntil = "changed";
+  assert.equal(mismatched(modal, state), true);
+  assert.equal(mismatched(modal, { fixed: { ...row, unit: "days" } }), false);
+});
+
+test("Years uses the requested interval", () => {
+  const modal = {};
+  const field = { setCustomReason() {} };
+  const now = () => ({
+    add(n, unit) {
+      assert.equal(n, 3);
+      assert.equal(unit, "years");
+      return { format: () => "three years later" };
+    },
+  });
+  apply(modal, field, { amount: 3, unit: "years" }, {}, now);
+  assert.equal(modal.penalizeUntil, "three years later");
+});

@@ -7,7 +7,7 @@ import { scheduleOnce } from "@ember/runloop";
 import { ajax } from "discourse/lib/ajax";
 import { extractError } from "discourse/lib/ajax-error";
 
-const limits = { hours: 87600, days: 3650, months: 120 };
+const limits = { hours: 87600, days: 3650, months: 120, years: 10, forever: 0 };
 const blank = {
   name: "", active: false, suspend: true, silence: false, editable: true,
   reason: "", message: "", note: "", amount: 0, unit: "days",
@@ -39,8 +39,8 @@ export default class TemplateEditor extends Component {
       const match = this.filter === "all" ||
         (this.filter === "inactive" ? !data.active : data[this.filter]);
       const text = [data.name, data.reason, data.message, data.note].join(" ");
-      const duration = data.amount > 0 ?
-        data.amount + " " + (data.amount === 1 ? data.unit.slice(0, -1) : data.unit) :
+      const duration = data.unit === "forever" ? "Forever" : data.amount > 0 ?
+        data.amount + " " + (Number(data.amount) === 1 ? data.unit.slice(0, -1) : data.unit) :
         "Default duration";
       return {
         id, data, duration, number: i + 1, index: i,
@@ -138,12 +138,12 @@ export default class TemplateEditor extends Component {
     for (const [i, { data }] of this.items.entries()) {
       const name = data.name.trim();
       const reason = data.reason.trim();
-      const amount = Number(data.amount);
+      const amount = data.unit === "forever" ? 0 : Number(data.amount);
       if (!name || !reason) { return this.invalid(i, "Enter a name and a reason."); }
       if (names.has(name.toLowerCase())) { return this.invalid(i, "Choose a unique name."); }
       names.add(name.toLowerCase());
       if (!data.suspend && !data.silence) { return this.invalid(i, "Select Suspend or Silence."); }
-      if (data.amount === "" || !Number.isInteger(amount) || amount < 0 || amount > limits[data.unit]) {
+      if ((data.unit !== "forever" && data.amount === "") || !Number.isInteger(amount) || amount < 0 || amount > limits[data.unit]) {
         return this.invalid(i, "Enter a whole duration between 0 and " + limits[data.unit] + ".");
       }
       items.push({ ...data, name, reason, amount });
@@ -491,18 +491,27 @@ export default class TemplateEditor extends Component {
                     <label><input type="checkbox" checked={{row.data.active}} {{on "change" (fn this.change row.index "active")}} />Active</label>
                     <label><input type="checkbox" checked={{row.data.editable}} {{on "change" (fn this.change row.index "editable")}} />Allow staff edits</label>
                   </div>
+                  <small>When off, staff must keep the applied reason, message and any preset duration to submit. They can restore the original fields to use Custom.</small>
                 </div>
               </div>
               <div>
                 <strong>Duration</strong>
                 <div class="dmt-duration">
-                  <input aria-label="Duration" type="number" min="0" step="1" value={{row.data.amount}} {{on "input" (fn this.change row.index "amount")}} />
+                  {{#unless (eq row.data.unit "forever")}}
+                    <input aria-label="Duration" type="number" min="0" step="1" value={{row.data.amount}} {{on "input" (fn this.change row.index "amount")}} />
+                  {{/unless}}
                   <select aria-label="Duration unit" {{on "change" (fn this.change row.index "unit")}}>
                     <option selected={{eq row.data.unit "hours"}} value="hours">Hours</option>
                     <option selected={{eq row.data.unit "days"}} value="days">Days</option>
-                    <option selected={{eq row.data.unit "months"}} value="months">Calendar months</option>
+                    <option selected={{eq row.data.unit "months"}} value="months">Months</option>
+                    <option selected={{eq row.data.unit "years"}} value="years">Years</option>
+                    <option selected={{eq row.data.unit "forever"}} value="forever">Forever</option>
                   </select>
-                  <small>Use 0 to keep the original duration.</small>
+                  {{#if (eq row.data.unit "forever")}}
+                    <small>Uses the Discourse Forever option.</small>
+                  {{else}}
+                    <small>Use 0 to keep the original duration.</small>
+                  {{/if}}
                 </div>
               </div>
               <label class="dmt-field">

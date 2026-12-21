@@ -1,6 +1,6 @@
 # Discourse-Moderation-Templates
 
-Version 0.1.0 · Chris
+Version 0.1.2 · Chris
 
 Staff can preview a template in Discourse’s Suspend and Silence dialogs, apply it to the native Custom reason, and restore the original draft. Only the native submit action applies a sanction. The plugin does not look up users, detect duplicates, send mail, or resolve review items.
 
@@ -13,8 +13,8 @@ Staff can preview a template in Discourse’s Suspend and Silence dialogs, apply
 
 ## Staff workflow
 
-- Select a template and review the preview. Click **Apply template**. Existing draft text, including a quoted post, may be replaced after confirmation. Empty message text clears the previous message. Restore original fields returns to the pre-template draft and duration.
-- A zero duration uses the original selection, which can include a suggested penalty from Discourse. Positive durations run from the moment of application in the moderator's browser. Calendar months adjust for month-end. Check the actual end date, especially around daylight saving changes.
+- Use the separate Moderation template selector above the duration. Leave the native reason set to Custom. Select a template and review the preview. Click **Apply template**. Existing draft text, including a quoted post, may be replaced after confirmation. Empty message text clears the previous message. Restore original fields returns to the pre-template draft and duration.
+- Forever calls the native Discourse Forever shortcut and requires confirmation. For Hours, Days, Months and Years, a zero duration uses the original selection, which can include a suggested penalty from Discourse. Positive durations run from the moment of application in the moderator's browser. Calendar months adjust for month-end. Check the actual end date, especially around daylight saving changes.
 - Clearing **editable** prevents submission through this form if the applied text or a prescribed duration differs. Restore the original fields to use the normal controls. This is a form safeguard. Users with native moderation rights can still apply sanctions directly.
 - Verify the account and any additionally selected users. Check the post action, profile removal and delivery options. A review workflow can already have deletion selected. The plugin leaves those values untouched.
 - Check every message after switching to a native reason. Native controls may retain a previous message. Cancel and reopen to reload templates after policy changes.
@@ -29,7 +29,7 @@ The catalog and its current revision use PluginStore under the exact plugin name
 
 ## Compatibility and checks
 
-The integration targets PenalizeUser and AdminPenaltyReason as implemented in the inspected December 2026 Discourse source. The dialog lacks a dedicated extension outlet. The adapter wraps three component getters, pairs instances by their shared reason callback, and inserts a panel beside the duration controls. There are no core file edits. A changed module path can break an asset build. A changed getter, callback or selector may leave only the original controls. Separate third-party dialogs, API calls and bulk actions are outside scope. The interface and example are English.
+The integration targets PenalizeUser and AdminPenaltyReason as implemented in the inspected December 2026 Discourse source. The dialog lacks a dedicated extension outlet. The adapter watches for Suspend and Silence calls to the modal service, wraps the permission and submit getters on the actual component class, and inserts a panel once the form is mounted. A scoped observer is disconnected when the modal is destroyed. There are no core file edits. A changed module path can break an asset build. A changed getter, modal service or selector may leave only the original controls. Separate third-party dialogs, API calls and bulk actions are outside scope. The interface and example are English.
 
 From the plugin directory, run `ruby test/catalog_test.rb` in a standalone process and `node --test test/panel_test.mjs`. From a configured Discourse test checkout run `LOAD_PLUGINS=1 bundle exec rspec plugins/Discourse-Moderation-Templates/spec/requests/templates_spec.rb`.
 

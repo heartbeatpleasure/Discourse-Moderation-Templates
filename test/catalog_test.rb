@@ -35,10 +35,12 @@ reject_change(C::Conflict) { C.save(JSON.parse(JSON.generate(initial))) }
   { "reason" => " " }, { "reason" => "a" * 301 }, { "reason" => "a\nb" },
   { "suspend" => false }, { "amount" => -1 }, { "amount" => 1.5 },
   { "amount" => 121, "unit" => "months" }, { "active" => "yes" },
-  { "user_id" => 99 }, { "note" => [] }, { "unit" => "years" },
+  { "user_id" => 99 }, { "note" => [] }, { "unit" => "years", "amount" => 11 }, { "unit" => "forever", "amount" => 1 },
 ].each { |bad| reject_change(C::Invalid) { C.validate!([row.merge(bad)]) } }
 reject_change(C::Invalid) { C.validate!([row.dup, row.merge("name" => row["name"].upcase)]) }
 reject_change(C::Invalid) { C.validate!([row] * 101) }
+C.validate!([row.merge("unit" => "years", "amount" => 10)])
+C.validate!([row.merge("unit" => "forever", "amount" => 0)])
 C.save("revision" => 1, "items" => [])
 raise unless C.read["items"].empty?
 puts "Catalog checks passed"

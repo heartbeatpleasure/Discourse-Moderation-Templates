@@ -18,10 +18,13 @@ export function restore(modal, field, original) {
   modal.penalizeUntil = original.until;
 }
 
-export function apply(modal, field, row, original, now) {
-  const end = row.amount
-    ? now().add(row.amount, row.unit).format("YYYY-MM-DD HH:mm:ss Z")
-    : original.until;
+export function apply(modal, field, row, original, now, forever) {
+  const end =
+    row.unit === "forever"
+      ? forever()
+      : row.amount
+        ? now().add(row.amount, row.unit).format("YYYY-MM-DD HH:mm:ss Z")
+        : original.until;
   field.selectedReason = "custom";
   field.setCustomReason(row.reason);
   modal.message = row.message;
@@ -35,25 +38,43 @@ export function mismatched(modal, state) {
     (modal.reason !== fixed.reason ||
       modal.reasonKey ||
       (modal.message ?? "") !== fixed.message ||
-      (fixed.amount && modal.penalizeUntil !== fixed.until)),
+      ((fixed.unit === "forever" || fixed.amount) &&
+        modal.penalizeUntil !== fixed.until)),
   );
 }
 
-export function mountPanel(container, modal, field, state, items, live, now) {
+export function mountPanel(
+  container,
+  modal,
+  field,
+  state,
+  items,
+  live,
+  now,
+  forever,
+) {
   const kind = modal.args.model.penaltyType;
   const rows = items.filter((row) => row.active && row[kind]);
-  if (!rows.length) {
-    return;
-  }
+
   const panel = document.createElement("section");
   panel.className = "dmt-panel";
   const label = document.createElement("label");
   label.textContent = "Moderation template ";
   const select = document.createElement("select");
+  select.disabled = !rows.length;
+  select.style.cssText =
+    "width:100%;max-width:100%;display:block;margin:.4rem 0";
   label.append(select);
-  select.add(new Option("Choose a template…", ""));
+  select.add(
+    new Option(
+      rows.length ? "Choose a template…" : "No active templates for " + kind,
+      "",
+    ),
+  );
   rows.forEach((row, i) => select.add(new Option(row.name, String(i))));
   const preview = document.createElement("div");
+  preview.style.cssText =
+    "white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto;margin-bottom:.5rem";
   preview.setAttribute("aria-live", "polite");
   const use = document.createElement("button");
   const undo = document.createElement("button");
@@ -74,9 +95,16 @@ export function mountPanel(container, modal, field, state, items, live, now) {
           "Reason: " + row.reason,
           "Message: " + (row.message || "(empty)"),
           "Duration: " +
-            (row.amount ? row.amount + " " + row.unit : "original selection"),
+            (row.unit === "forever"
+              ? "Forever"
+              : row.amount
+                ? row.amount +
+                  " " +
+                  (row.amount === 1 ? row.unit.slice(0, -1) : row.unit)
+                : "original selection"),
           row.note && "Staff only: " + row.note,
-          !row.editable && "Fixed text. Restore original fields to use Custom.",
+          !row.editable &&
+            "Fixed template. Restore original fields to use Custom.",
         ]
           .filter(Boolean)
           .join("\n")
@@ -84,7 +112,9 @@ export function mountPanel(container, modal, field, state, items, live, now) {
     status.textContent = state.applied
       ? "Applied: " +
         state.applied +
-        ". Check the user, reason, message and end date before submitting."
+        (state.fixed
+          ? ". Fixed template. Restore the original fields to make independent changes."
+          : ". Check the user, reason, message and end date before submitting.")
       : "Preview only until applied.";
   }
   select.onchange = refresh;
@@ -93,22 +123,30 @@ export function mountPanel(container, modal, field, state, items, live, now) {
       return;
     }
     const row = rows[Number(select.value)];
+    if (field.available === false) {
+      status.textContent =
+        "Select Custom in the reason list, then apply the template.";
+      return;
+    }
     const before = snapshot(modal, field);
     if (
-      (before.reason ||
+      (row.unit === "forever" ||
+        before.reason ||
         before.message ||
         before.custom ||
         state.original ||
         (before.until && row.amount)) &&
       !window.confirm(
-        "Replace the current reason and message, including any quoted post, and apply the displayed duration?",
+        row.unit === "forever"
+          ? "Apply Forever and replace the reason and message, including any quoted post?"
+          : "Replace the current reason and message, including any quoted post, and apply the displayed duration?",
       )
     ) {
       return;
     }
     const original = state.original || before;
     try {
-      apply(modal, field, row, original, now);
+      apply(modal, field, row, original, now, forever);
     } catch {
       restore(modal, field, before);
       status.textContent =
@@ -121,6 +159,11 @@ export function mountPanel(container, modal, field, state, items, live, now) {
     refresh();
   };
   undo.onclick = () => {
+    if (field.available === false) {
+      status.textContent =
+        "Select Custom in the reason list, then restore the original fields.";
+      return;
+    }
     if (
       !live() ||
       modal.penalizing ||
@@ -135,7 +178,11 @@ export function mountPanel(container, modal, field, state, items, live, now) {
     select.value = "";
     refresh();
   };
-  panel.append(label, preview, use, undo, status);
+  if (!rows.length && !state.original) {
+    panel.append(label);
+  } else {
+    panel.append(label, preview, use, undo, status);
+  }
   refresh();
   container.before(panel);
   return panel;

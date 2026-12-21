@@ -1,9 +1,9 @@
 /* global moment */
 import { isDestroying, registerDestructor } from "@ember/destroyable";
 import { scheduleOnce } from "@ember/runloop";
-import { ajax } from "discourse/lib/ajax";
-import { withPluginApi } from "discourse/lib/plugin-api";
 import { tracked } from "@glimmer/tracking";
+import { ajax } from "discourse/lib/ajax";
+import { timeShortcuts } from "discourse/lib/time-shortcut";
 import { mountPanel, mismatched } from "../lib/moderation-panel";
 
 class PanelState {
@@ -11,82 +11,113 @@ class PanelState {
 }
 
 const states = new WeakMap();
-const parents = new WeakMap();
 const installed = new WeakSet();
+const initialized = new WeakSet();
 
-// The penalty form currently has no plugin outlet. Pair the field with its
-// owner via the exact bound callback. Never infer the target from a username.
-function install(Modal, Reason, settings) {
-  const modal = Modal.prototype;
-  const field = Reason.prototype;
-  if (installed.has(modal)) {
-    return;
-  }
-  const can = Object.getOwnPropertyDescriptor(modal, "canPenalize");
-  const custom = Object.getOwnPropertyDescriptor(field, "isCustomReason");
-  const submit = Object.getOwnPropertyDescriptor(modal, "submitDisabled");
-  if (![can, custom, submit].every((d) => d?.configurable && d.get)) {
-    return;
-  }
-
-  function attach() {
-    const child = this;
-    const owner = parents.get(child.args.onChangeReason);
-    const kind = child.args.penaltyType;
-    if (
-      !owner ||
-      !["suspend", "silence"].includes(kind) ||
-      owner.args.model.penaltyType !== kind ||
-      typeof child.setCustomReason !== "function" ||
-      isDestroying(child) ||
-      isDestroying(owner)
-    ) {
+// The input belongs to Discourse. Notify its native listeners as well as the
+// parent component so the visible value and submission agree on the same tick.
+function customField(root, owner, kind) {
+  const input = () =>
+    root.querySelector(
+      "input." + kind + "-reason, .penalty-reason-controls input[type=text]",
+    );
+  function write(value) {
+    const el = input();
+    if (!el) {
       return;
     }
-    const roots = document.querySelectorAll(
-      "." + kind + "-user-modal .penalty-duration-controls",
-    );
+    el.value = value ?? "";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  return {
+    get available() {
+      return Boolean(input());
+    },
+    selectedReason: "custom",
+    get customReason() {
+      return input()?.value ?? "";
+    },
+    set customReason(value) {
+      write(value);
+    },
+    setCustomReason(value) {
+      write(value);
+      owner.setReason(value, null);
+    },
+  };
+}
+
+function watch(owner, settings, user) {
+  if (isDestroying(owner) || !settings.moderation_templates_enabled) {
+    return;
+  }
+  const state = states.get(owner);
+  if (!state || state.observer) {
+    return;
+  }
+  const model = owner.args.model;
+  const kind = model.penaltyType;
+  let anchor, panel, request;
+  function refresh() {
+    if (
+      isDestroying(owner) ||
+      owner.args.model !== model ||
+      !settings.moderation_templates_enabled
+    ) {
+      panel?.remove();
+      state.observer.disconnect();
+      return;
+    }
+    const roots = document.querySelectorAll("." + kind + "-user-modal");
     if (roots.length !== 1) {
       return;
     }
     const root = roots[0];
-    const state = states.get(owner);
-    if (!state || state.child === child) {
+    const target =
+      root.querySelector(".penalty-duration-controls") ||
+      root.querySelector("." + kind + "-until") ||
+      root.querySelector(".penalty-reason-controls");
+    if (!target || target === anchor) {
       return;
     }
-    // A classification step may unmount and recreate only the reason control.
-    if (
-      state.original &&
-      !owner.reasonKey &&
-      owner.reason &&
-      child.selectedReason === "custom" &&
-      !child.customReason
-    ) {
-      child.customReason = owner.reason;
-    }
-    state.child = child;
+    panel?.remove();
+    anchor = target;
+    const field = customField(root, owner, kind);
     const live = () =>
-      settings.moderation_templates_enabled &&
-      root.isConnected &&
-      state.child === child &&
-      !isDestroying(child) &&
       !isDestroying(owner) &&
-      owner.canPenalize &&
-      owner.args.model.penaltyType === kind;
-    let panel;
-    registerDestructor(child, () => {
-      panel?.remove();
-      if (state.child === child) {
-        state.child = null;
-      }
-    });
-    ajax("/moderation-templates/catalog.json")
+      anchor === target &&
+      target.isConnected &&
+      settings.moderation_templates_enabled &&
+      owner.args.model === model &&
+      owner.canPenalize;
+    request ??= ajax("/moderation-templates/catalog.json");
+    request
       .then(({ items }) => {
         if (!live()) {
           return;
         }
-        panel = mountPanel(root, owner, child, state, items, live, () =>
-          moment(),
+        if (
+          state.original &&
+          field.available &&
+          !owner.reasonKey &&
+          owner.reason &&
+          !field.customReason
+        ) {
+          field.customReason = owner.reason;
+        }
+        panel = mountPanel(
+          target,
+          owner,
+          field,
+          state,
+          items,
+          live,
+          () => moment(),
+          () =>
+            timeShortcuts(user.user_option?.timezone)
+              .forever()
+              .time.format("YYYY-MM-DD HH:mmZ"),
         );
       })
       .catch(() => {
@@ -94,39 +125,54 @@ function install(Modal, Reason, settings) {
           panel = document.createElement("small");
           panel.textContent =
             "Templates unavailable. Standard controls remain available.";
-          root.before(panel);
+          target.before(panel);
         }
       });
   }
+  state.observer = new MutationObserver(refresh);
+  state.observer.observe(document.body, { childList: true, subtree: true });
+  registerDestructor(owner, () => {
+    state.observer.disconnect();
+    panel?.remove();
+    states.delete(owner);
+  });
+  refresh();
+}
 
-  Object.defineProperty(modal, "canPenalize", {
+// Use the actual class passed to the modal service, including lazy-loaded
+// admin bundles. No dependency on identity of bound child callbacks.
+function install(Modal, settings, user) {
+  const proto = Modal?.prototype;
+  if (!proto || installed.has(proto)) {
+    return;
+  }
+  const can = Object.getOwnPropertyDescriptor(proto, "canPenalize");
+  const submit = Object.getOwnPropertyDescriptor(proto, "submitDisabled");
+  if (![can, submit].every((d) => d?.configurable && d.get)) {
+    return;
+  }
+  Object.defineProperty(proto, "canPenalize", {
     ...can,
     get() {
       const allowed = can.get.call(this);
       if (
         allowed &&
         settings.moderation_templates_enabled &&
-        typeof this.setReason === "function"
+        ["silence", "suspend"].includes(this.args.model.penaltyType) &&
+        typeof this.setReason === "function" &&
+        !states.has(this)
       ) {
-        if (!states.has(this)) {
-          states.set(this, new PanelState());
-        }
-        parents.set(this.setReason, this);
+        states.set(this, new PanelState());
+        scheduleOnce(
+          "afterRender",
+          this,
+          watch.bind(null, this, settings, user),
+        );
       }
       return allowed;
     },
   });
-  Object.defineProperty(field, "isCustomReason", {
-    ...custom,
-    get() {
-      const result = custom.get.call(this);
-      if (parents.has(this.args.onChangeReason)) {
-        scheduleOnce("afterRender", this, attach);
-      }
-      return result;
-    },
-  });
-  Object.defineProperty(modal, "submitDisabled", {
+  Object.defineProperty(proto, "submitDisabled", {
     ...submit,
     get() {
       return (
@@ -136,29 +182,40 @@ function install(Modal, Reason, settings) {
       );
     },
   });
-  installed.add(modal);
-}
-
-function initializeTemplates(api) {
-  const settings = api.container.lookup("service:site-settings");
-  if (!settings.moderation_templates_enabled || !api.getCurrentUser()?.staff) {
-    return;
-  }
-  Promise.all([
-    import("discourse/admin/components/modal/penalize-user"),
-    import("discourse/admin/components/admin-penalty-reason"),
-  ])
-    .then(([modal, field]) => install(modal.default, field.default, settings))
-    .catch(() => {
-      // Preserve the standard forms if the host has changed.
-      // eslint-disable-next-line no-console
-      console.warn("Moderation Templates could not load the penalty form.");
-    });
+  installed.add(proto);
 }
 
 export default {
   name: "discourse-moderation-templates",
-  initialize() {
-    withPluginApi(initializeTemplates);
+  initialize(container) {
+    const user = container.lookup("service:current-user");
+    if (!(user?.staff || user?.admin || user?.moderator)) {
+      return;
+    }
+    const settings = container.lookup("service:site-settings");
+    const modal = container.lookup("service:modal");
+    if (!modal || initialized.has(modal)) {
+      return;
+    }
+    const show = modal.show;
+    modal.show = function (component, opts, ...rest) {
+      if (
+        settings.moderation_templates_enabled &&
+        ["silence", "suspend"].includes(opts?.model?.penaltyType)
+      ) {
+        if (typeof component === "function" && !component.prototype) {
+          const load = component;
+          component = async () => {
+            const module = await load();
+            install(module.default, settings, user);
+            return module;
+          };
+        } else {
+          install(component, settings, user);
+        }
+      }
+      return show.call(this, component, opts, ...rest);
+    };
+    initialized.add(modal);
   },
 };

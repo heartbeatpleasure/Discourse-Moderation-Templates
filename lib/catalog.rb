@@ -52,7 +52,7 @@ module ::ModerationTemplates
         unless FLAGS.all? { |key| [true, false].include?(row[key]) } && (row["suspend"] || row["silence"])
           raise Invalid, "#{label}: select at least one action and check the options."
         end
-        limit = { "days" => 3650, "months" => 120, "hours" => 87_600 }[row["unit"]]
+        limit = { "days" => 3650, "months" => 120, "hours" => 87_600, "years" => 10, "forever" => 0 }[row["unit"]]
         unless limit && row["amount"].is_a?(Integer) && row["amount"].between?(0, limit)
           raise Invalid, "#{label}: use a whole duration from zero to ten years."
         end

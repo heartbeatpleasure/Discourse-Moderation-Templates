@@ -1,0 +1,4 @@
+plugins:
+  moderation_templates_enabled:
+    default: false
+    client: true

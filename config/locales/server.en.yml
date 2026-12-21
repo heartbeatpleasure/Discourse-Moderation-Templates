@@ -1,0 +1,3 @@
+en:
+  site_settings:
+    moderation_templates_enabled: "Enable moderation templates for staff. Configure under Admin → Plugins → Moderation Templates."

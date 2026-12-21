@@ -226,8 +226,48 @@ export function mountPanel(
     }
   }
   select.onchange = refresh;
-  use.onclick = () => {
-    if (!live() || modal.penalizing || select.value === "") {
+  // Use the same dialog service as PenalizeUser.warnBeforeClosing.
+  // Unlike a browser prompt, it yields control while the moderator decides.
+  let pending = false;
+  async function confirmChange(message, before) {
+    if (pending || modal.dialog?.show) {
+      return false;
+    }
+    const selection = select.value;
+    const target = modal.args.model.user;
+    pending = true;
+    try {
+      const confirmed = await modal.dialog.confirm({ message });
+      if (
+        confirmed !== true ||
+        !live() ||
+        !panel.isConnected ||
+        modal.penalizing ||
+        modal.args.model.user !== target
+      ) {
+        return false;
+      }
+      const current = snapshot(modal, field);
+      if (
+        field.available === false ||
+        select.value !== selection ||
+        Object.keys(before).some((key) => before[key] !== current[key])
+      ) {
+        status.textContent =
+          "The form changed. Review the fields and try again.";
+        return false;
+      }
+      return true;
+    } catch {
+      status.textContent = "Confirmation unavailable. No fields were changed.";
+      return false;
+    } finally {
+      pending = false;
+    }
+  }
+
+  use.onclick = async () => {
+    if (pending || !live() || modal.penalizing || select.value === "") {
       return;
     }
     const row = rows[Number(select.value)];
@@ -244,11 +284,12 @@ export function mountPanel(
         before.custom ||
         state.original ||
         (before.until && row.amount)) &&
-      !window.confirm(
+      !(await confirmChange(
         row.unit === "forever"
           ? "Apply Forever and replace the reason and message, including any quoted post?"
           : "Replace the current reason and message, including any quoted post, and apply the displayed duration?",
-      )
+        before,
+      ))
     ) {
       return;
     }
@@ -267,7 +308,7 @@ export function mountPanel(
     state.note = row.note;
     refresh();
   };
-  undo.onclick = () => {
+  undo.onclick = async () => {
     if (field.available === false) {
       status.textContent =
         "Select Custom in the reason list, then restore the original fields.";
@@ -277,7 +318,10 @@ export function mountPanel(
       !live() ||
       modal.penalizing ||
       !state.original ||
-      !window.confirm("Discard template edits and restore the original fields?")
+      !(await confirmChange(
+        "Discard template edits and restore the original fields?",
+        snapshot(modal, field),
+      ))
     ) {
       return;
     }

@@ -2,7 +2,7 @@
 
 # name: Discourse-Moderation-Templates
 # about: Staff templates for the native suspension and silence dialogs
-# version: 0.1.3
+# version: 0.1.4
 # authors: Chris
 
 enabled_site_setting :moderation_templates_enabled
